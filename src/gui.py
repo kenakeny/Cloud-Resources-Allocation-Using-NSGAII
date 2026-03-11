@@ -2,8 +2,11 @@ import tkinter as tk
 from tkinter import ttk, scrolledtext, messagebox
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
-from NSGA import *  
-from utils import * 
+from NSGA import (
+    INPUT_LIMITS, SELECTION_METHODS, evolve, generate_cloud_nodes,
+    generate_fog_nodes, generate_tasks, objective_minima, validate_configuration,
+)
+from random import Random
 
 class FogCloudSchedulerGUI:
     def __init__(self, root):
@@ -24,21 +27,14 @@ class FogCloudSchedulerGUI:
         self.mutation_rate = tk.DoubleVar(value=0.1)
         self.variation_choice = tk.StringVar(value='1')
 
-        self.delay_history = []
-        self.energy_history = []
-        self.fog_nodes = []
-        self.cloud_nodes = []
-        self.tasks = []
-        self.final_population = []
 
+        self.job = None
         self.create_widgets()
 
     def create_widgets(self):
-        # Main frame
         main_frame = ttk.Frame(self.root)
         main_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
 
-        # Left panel - deeh feeha Configuration
         left_panel = ttk.Frame(main_frame)
         left_panel.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 10))
 
@@ -46,7 +42,6 @@ class FogCloudSchedulerGUI:
             left_panel, text="Configuration", padding="15")
         config_frame.pack(fill=tk.BOTH, expand=True)
 
-        # select nodes
         node_frame = ttk.LabelFrame(
             config_frame, text="Node Types", padding="10")
         node_frame.pack(fill=tk.X, pady=(0, 10))
@@ -56,7 +51,6 @@ class FogCloudSchedulerGUI:
         ttk.Checkbutton(node_frame, text="Enable Cloud Nodes",
                         variable=self.use_cloud).pack(anchor=tk.W)
 
-        # variables for fog and cloud nodes and tasks
         infra_frame = ttk.LabelFrame(
             config_frame, text="Infrastructure", padding="10")
         infra_frame.pack(fill=tk.X, pady=(0, 10))
@@ -76,7 +70,6 @@ class FogCloudSchedulerGUI:
         ttk.Spinbox(infra_frame, from_=5, to=50, textvariable=self.num_tasks,
                     width=15).grid(row=2, column=1, padx=5)
 
-        # Parameters Section
         algo_frame = ttk.LabelFrame(
             config_frame, text="NSGA-II Parameters", padding="10")
         algo_frame.pack(fill=tk.X, pady=(0, 10))
@@ -96,7 +89,6 @@ class FogCloudSchedulerGUI:
         ttk.Spinbox(algo_frame, from_=0.0, to=1.0, increment=0.05,
                     textvariable=self.mutation_rate, width=15).grid(row=2, column=1, padx=5)
 
-        # hena we have our selection method
         var_frame = ttk.LabelFrame(
             config_frame, text="Selection Method", padding="10")
         var_frame.pack(fill=tk.X, pady=(0, 10))
@@ -110,24 +102,20 @@ class FogCloudSchedulerGUI:
         ttk.Separator(var_frame, orient='horizontal').pack(fill=tk.X, pady=5)
         ttk.Radiobutton(var_frame, text="Compare All Methods",
                         variable=self.variation_choice, value='compare').pack(anchor=tk.W)
-        # Control Buttons
         btn_frame = ttk.Frame(config_frame)
         btn_frame.pack(fill=tk.X, pady=(10, 0))
 
-        ttk.Button(btn_frame, text="Start Optimization",
-                   command=self.run_optimization).pack(fill=tk.X, pady=2)
-        ttk.Button(btn_frame, text="Reset",
+        self.start_button = ttk.Button(btn_frame, text="Start Optimization", command=self.run_optimization)
+        self.start_button.pack(fill=tk.X, pady=2)
+        ttk.Button(btn_frame, text="Stop / Clear",
                    command=self.reset).pack(fill=tk.X, pady=2)
 
-        # Right panel feeha Results and Visualization
         right_panel = ttk.Frame(main_frame)
         right_panel.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        # Top section progress wee Graph
         top_section = ttk.Frame(right_panel)
         top_section.pack(fill=tk.BOTH, expand=True, pady=(0, 10))
 
-        # Progress Log trust
         log_frame = ttk.LabelFrame(
             top_section, text="Optimization Progress", padding="10")
         log_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 5))
@@ -136,7 +124,6 @@ class FogCloudSchedulerGUI:
             log_frame, height=15, width=40, wrap=tk.WORD)
         self.log_text.pack(fill=tk.BOTH, expand=True)
 
-        # Graphs
         graph_frame = ttk.LabelFrame(
             top_section, text="Convergence Graph", padding="10")
         graph_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
@@ -161,12 +148,10 @@ class FogCloudSchedulerGUI:
         self.canvas.draw()
         self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
 
-        # Bottom section - Results
         results_frame = ttk.LabelFrame(
             right_panel, text="Pareto-Optimal Solutions", padding="10")
         results_frame.pack(fill=tk.BOTH, expand=True)
 
-        # dh el results
         columns = ('Solution', 'Delay', 'Energy', 'Assignment')
         self.results_tree = ttk.Treeview(
             results_frame, columns=columns, show='headings', height=10)
@@ -185,424 +170,134 @@ class FogCloudSchedulerGUI:
             results_frame, orient=tk.VERTICAL, command=self.results_tree.yview)
         self.results_tree.configure(yscroll=scrollbar.set)
 
-        self.results_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        horizontal = ttk.Scrollbar(
+            results_frame, orient=tk.HORIZONTAL, command=self.results_tree.xview)
+        self.results_tree.configure(xscrollcommand=horizontal.set)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        horizontal.pack(side=tk.BOTTOM, fill=tk.X)
+        self.results_tree.pack(fill=tk.BOTH, expand=True)
 
-        # Status 
         self.status_var = tk.StringVar(value="Ready to start optimization")
         status_bar = ttk.Label(
             self.root, textvariable=self.status_var, relief=tk.SUNKEN, anchor=tk.W)
         status_bar.pack(side=tk.BOTTOM, fill=tk.X)
 
-    def log_message(self, message):  # Function to log messages using tkinter
+
+    def log_message(self, message):
         self.log_text.insert(tk.END, message + '\n')
         self.log_text.see(tk.END)
-        self.root.update_idletasks()
 
-    def update_graph(self):
-        self.ax1.clear()
-        self.ax2.clear()
-
-        if self.delay_history:
-            self.ax1.plot(range(1, len(self.delay_history) + 1),
-                          self.delay_history, 'b-', linewidth=2)
-            self.ax1.set_title('Best Delay per Generation')
-            self.ax1.set_xlabel('Generation')
-            self.ax1.set_ylabel('Delay')
-            self.ax1.grid(True, alpha=0.3)
-
-        if self.energy_history:
-            self.ax2.plot(range(1, len(self.energy_history) + 1),
-                          self.energy_history, 'r-', linewidth=2)
-            self.ax2.set_title('Best Energy per Generation')
-            self.ax2.set_xlabel('Generation')
-            self.ax2.set_ylabel('Energy')
-            self.ax2.grid(True, alpha=0.3)
-
+    def plot_histories(self, histories):
+        for index, (axis, label) in enumerate(((self.ax1, 'Delay'), (self.ax2, 'Energy'))):
+            axis.clear()
+            for method, history in histories.items():
+                axis.plot(range(1, len(history) + 1), [point[index] for point in history],
+                          label=SELECTION_METHODS[method])
+            axis.set(title=f'Best feasible {label.lower()} per generation',
+                     xlabel='Generation', ylabel=label)
+            axis.grid(True, alpha=0.3)
+            if len(histories) > 1:
+                axis.legend()
         self.fig.tight_layout()
-        self.canvas.draw()
-        self.root.update()
-
-    def run_optimization(self):
-        # Validate the inputs lw feeh moshkela
-        if not self.use_fog.get() and not self.use_cloud.get():
-            messagebox.showerror(
-                "Error", "You must enable at least one node type!")
-            return
-
-        # Check if comparison mode is selected
-        if self.variation_choice.get() == 'compare':
-            self.compare_all_methods()
-            return
-
-        self.delay_history = []
-        self.energy_history = []
-
-        # Clear  results
-        for item in self.results_tree.get_children():
-            self.results_tree.delete(item)
-        self.log_text.delete(1.0, tk.END)
-
-        try:
-            # Generate infrastructure and tasks
-            self.status_var.set("Generating infrastructure and tasks")
-            self.root.update()
-
-            self.fog_nodes = generate_fog_nodes(
-                self.num_fog.get()) if self.use_fog.get() else []
-            self.cloud_nodes = generate_cloud_nodes(
-                self.num_cloud.get()) if self.use_cloud.get() else []
-            self.tasks = generate_tasks(self.num_tasks.get())
-
-            self.log_message(
-                f"Generated {len(self.fog_nodes)} fog nodes, {len(self.cloud_nodes)} cloud nodes, {len(self.tasks)} tasks")
-            self.log_message("-" * 50)
-
-            # Run NSGA-II
-            self.status_var.set("Running NSGA-II optimization")
-            self.root.update()
-
-            config = {
-                'pop_size': self.pop_size.get(),
-                'generations': self.generations.get(),
-                'mutation_rate': self.mutation_rate.get()
-            }
-
-            self.final_population = self.run_nsga2_with_gui(config)
-
-            # Display results
-            self.display_results()
-
-            self.status_var.set("Optimization completed successfully!")
-            self.log_message("Optimization completed!")
-
-        except Exception as e:
-            messagebox.showerror("Error", f"An error occurred: {str(e)}")
-            self.status_var.set("Error occurred during optimization")
-
-    def run_nsga2_with_gui(self, config):
-        pop_size = config['pop_size']
-        generations = config['generations']
-        mutation_rate = config['mutation_rate']
-        num_fog = len(self.fog_nodes)
-        num_cloud = len(self.cloud_nodes)
-        num_tasks = len(self.tasks)
-
-        population = [create_random_solution(
-            num_fog, num_cloud, num_tasks) for i in range(pop_size)]
-        population = [(ind, evaluate_solution(ind, self.fog_nodes,
-                       self.cloud_nodes, self.tasks)) for ind in population]
-
-        for gen in range(generations):
-            offspring = []
-            for i in range(pop_size):
-                p1 = select_parent(population, self.variation_choice.get())[0]
-                p2 = select_parent(population, self.variation_choice.get())[0]
-                child = single_point_crossover(p1, p2, num_tasks)
-                child = mutate_chromosome(
-                    child, num_fog, num_cloud, mutation_rate)
-                offspring.append((child, evaluate_solution(
-                    child, self.fog_nodes, self.cloud_nodes, self.tasks)))
-
-            combined = population + offspring
-            fronts = fast_nondominated_sort(combined)
-            new_pop = []
-            for front in fronts:
-                if len(new_pop)+len(front) <= pop_size:
-                    new_pop.extend([combined[i] for i in front])
-                else:
-                    remaining = pop_size-len(new_pop)
-                    new_pop.extend([combined[i] for i in front[:remaining]])
-                    break
-            population = new_pop
-
-            first_front = [population[i]
-                           for i in range(min(3, len(population)))]
-            delays = [f[1][0] for f in first_front]
-            energies = [f[1][1] for f in first_front]
-
-            best_delay = min(delays)
-            best_energy = min(energies)
-
-            self.delay_history.append(best_delay)
-            self.energy_history.append(best_energy)
-
-            self.log_message(
-                f"Generation {gen+1}/{generations}: Delay={best_delay:.2f}, Energy={best_energy:.2f}")
-            self.update_graph()
-            self.status_var.set(f"Generation {gen+1}/{generations}")
-
-        return population
-
-    def display_results(self):
-        num_fog = len(self.fog_nodes)
-
-        # Show top 10
-        for idx, (sol, (delay, energy)) in enumerate(self.final_population[:10]):
-            assignment_parts = []
-            for task_index, node_id in enumerate(sol):
-                if node_id < num_fog:
-                    assignment_parts.append(f"T{task_index+1}→F{node_id}")
-                else:
-                    assignment_parts.append(
-                        f"T{task_index+1}→C{node_id - num_fog}")
-
-            assignment_str = ", ".join(assignment_parts)
-
-            self.results_tree.insert('', tk.END, values=(
-                f"#{idx+1}",
-                f"{delay:.2f}",
-                f"{energy:.2f}",
-                assignment_str
-            ))
+        self.canvas.draw_idle()
 
     def reset(self):
-        self.delay_history = []
-        self.energy_history = []
-
-        for item in self.results_tree.get_children():
-            self.results_tree.delete(item)
+        if self.job is not None:
+            self.root.after_cancel(self.job)
+            self.job = None
+        self.start_button.state(['!disabled'])
+        self.results_tree.delete(*self.results_tree.get_children())
         self.log_text.delete(1.0, tk.END)
-
-        self.ax1.clear()
-        self.ax1.set_title('Best Delay per Generation')
-        self.ax1.set_xlabel('Generation')
-        self.ax1.set_ylabel('Delay')
-        self.ax1.grid(True, alpha=0.3)
-
-        self.ax2.clear()
-        self.ax2.set_title('Best Energy per Generation')
-        self.ax2.set_xlabel('Generation')
-        self.ax2.set_ylabel('Energy')
-        self.ax2.grid(True, alpha=0.3)
-
-        self.canvas.draw()
-
+        self.plot_histories({})
         self.status_var.set("Ready to start optimization")
-        self.log_message("System reset. Ready for new optimization.")
 
-    def compare_all_methods(self):
-        # Validate inputs
-        if not self.use_fog.get() and not self.use_cloud.get():
-            messagebox.showerror("Error", "You must enable at least one node type!")
-            return
-        # Clear  results
-        for item in self.results_tree.get_children():
-            self.results_tree.delete(item)
-        self.log_text.delete(1.0, tk.END)
+    def run_optimization(self):
+        config = {'use_fog': self.use_fog.get(), 'use_cloud': self.use_cloud.get()}
+        for field, (label, _, _) in INPUT_LIMITS.items():
+            if field == 'num_fog' and not config['use_fog']:
+                continue
+            if field == 'num_cloud' and not config['use_cloud']:
+                continue
+            try:
+                value = self.root.getvar(str(getattr(self, field)))
+                config[field] = float(value) if field == 'mutation_rate' else int(value)
+            except (ValueError, tk.TclError):
+                messagebox.showerror("Invalid configuration", f"Enter a valid number for {label.lower()}.")
+                return
         try:
-            # Generate infrastructure and tasks
-            self.status_var.set("Generating infrastructure and tasks")
-            self.root.update()
+            validate_configuration(config)
+        except ValueError as error:
+            messagebox.showerror("Invalid configuration", str(error))
+            return
 
-            self.fog_nodes = generate_fog_nodes(
-                self.num_fog.get()) if self.use_fog.get() else []
-            self.cloud_nodes = generate_cloud_nodes(
-                self.num_cloud.get()) if self.use_cloud.get() else []
-            self.tasks = generate_tasks(self.num_tasks.get())
+        self.reset()
+        self.start_button.state(['disabled'])
+        rng = Random()
+        fog = generate_fog_nodes(config['num_fog'], rng) if config['use_fog'] else []
+        cloud = generate_cloud_nodes(config['num_cloud'], rng) if config['use_cloud'] else []
+        tasks = generate_tasks(config['num_tasks'], rng)
+        seed = rng.getrandbits(64)
+        selection = self.variation_choice.get()
+        methods = list(SELECTION_METHODS) if selection == 'compare' else [selection]
+        self.log_message(f"Generated {len(fog)} fog nodes, {len(cloud)} cloud nodes and {len(tasks)} tasks.")
+        steps = self.optimization_steps(config, fog, cloud, tasks, seed, methods)
+        self.job = self.root.after(1, self.advance_optimization, steps)
 
-            self.log_message("COMPARING ALL THREE SELECTION METHODS")
-            self.log_message(
-                f"Infrastructure: {len(self.fog_nodes)} fog nodes, {len(self.cloud_nodes)} cloud nodes, {len(self.tasks)} tasks")
+    def advance_optimization(self, steps):
+        self.job = None
+        try:
+            next(steps)
+        except StopIteration:
+            self.start_button.state(['!disabled'])
+        except Exception as error:
+            self.start_button.state(['!disabled'])
+            self.status_var.set("Optimization failed")
+            messagebox.showerror("Optimization failed", str(error))
+        else:
+            self.job = self.root.after(1, self.advance_optimization, steps)
 
-            config = {
-                'pop_size': self.pop_size.get(),
-                'generations': self.generations.get(),
-                'mutation_rate': self.mutation_rate.get()
-            }
+    def optimization_steps(self, config, fog, cloud, tasks, seed, methods):
+        histories = {}
+        found_feasible = False
+        for method in methods:
+            name = SELECTION_METHODS[method]
+            self.log_message(f"Running {name}")
+            history = histories[method] = []
+            generations = evolve(dict(config, selection=method), fog, cloud, tasks, seed=seed)
+            for number, front in enumerate(generations, start=1):
+                minima = objective_minima(front) if front else (float('nan'), float('nan'))
+                history.append(minima)
+                self.status_var.set(f"{name} · Generation {number}/{config['generations']}")
+                if number == 1 or number % 10 == 0 or number == config['generations']:
+                    detail = (f"Delay {minima[0]:.2f}, energy {minima[1]:.2f}"
+                              if front else "No feasible schedule found")
+                    self.log_message(f"Generation {number}: {detail}")
+                    self.plot_histories(histories)
+                yield
 
-            results = {}
-            method_names = {
-                '1': 'Binary Tournament',
-                '2': 'Random Selection',
-                '3': 'Roulette Wheel'
-            }
-
-            for method_id, method_name in method_names.items():
-                self.log_message(f"\n Running {method_name}")
-                self.status_var.set(f"Running {method_name}")
-                self.root.update()
-
-                self.delay_history = []
-                self.energy_history = []
-
-                population = self.run_nsga2_with_method(config, method_id)
-
-                if population:
-                    best_solution = population[0]
-                    results[method_id] = {
-                        'name': method_name,
-                        'population': population,
-                        'best_delay': best_solution[1][0],
-                        'best_energy': best_solution[1][1],
-                        'delay_history': self.delay_history.copy(),
-                        'energy_history': self.energy_history.copy()
-                    }
-
-                    self.log_message(
-                        f" {method_name} completed - Best Delay: {best_solution[1][0]:.2f}, Best Energy: {best_solution[1][1]:.2f}")
-
-            self.display_comparison_results(results)
-
-            self.plot_comparison_graphs(results)
-
-            self.status_var.set("Comparison completed!")
-
-            self.log_message(" All methods compared successfully!")
-
-        except Exception as e:
-            messagebox.showerror("Error", f"An error occurred: {str(e)}")
-            self.status_var.set("Error occurred during comparison")
-
-    def run_nsga2_with_method(self, config, method_id):
-        pop_size = config['pop_size']
-        generations = config['generations']
-        mutation_rate = config['mutation_rate']
-        num_fog = len(self.fog_nodes)
-        num_cloud = len(self.cloud_nodes)
-        num_tasks = len(self.tasks)
-
-        population = [create_random_solution(
-            num_fog, num_cloud, num_tasks) for i in range(pop_size)]
-        population = [(ind, evaluate_solution(ind, self.fog_nodes,
-                       self.cloud_nodes, self.tasks)) for ind in population]
-
-        for gen in range(generations):
-            offspring = []
-            for i in range(pop_size):
-                p1 = select_parent(population, method_id)[0]
-                p2 = select_parent(population, method_id)[0]
-                child = single_point_crossover(p1, p2, num_tasks)
-                child = mutate_chromosome(
-                    child, num_fog, num_cloud, mutation_rate)
-                offspring.append((child, evaluate_solution(
-                    child, self.fog_nodes, self.cloud_nodes, self.tasks)))
-
-            combined = population + offspring
-            fronts = fast_nondominated_sort(combined)
-            new_pop = []
-            for front in fronts:
-                if len(new_pop)+len(front) <= pop_size:
-                    new_pop.extend([combined[i] for i in front])
-                else:
-                    remaining = pop_size-len(new_pop)
-                    new_pop.extend([combined[i] for i in front[:remaining]])
-                    break
-            population = new_pop
-
-            first_front = [population[i]
-                           for i in range(min(3, len(population)))]
-            delays = [f[1][0] for f in first_front]
-            energies = [f[1][1] for f in first_front]
-
-            best_delay = min(delays)
-            best_energy = min(energies)
-
-            self.delay_history.append(best_delay)
-            self.energy_history.append(best_energy)
-
-        return population
-
-    def display_comparison_results(self, results):
-        num_fog = len(self.fog_nodes)
-
-        self.results_tree.insert('', tk.END, values=(
-            'METHOD', 'BEST DELAY', 'BEST ENERGY', 'COMPARISON'
-        ), tags=('header',))
-
-        self.results_tree.tag_configure(
-            'header', background='#e0e0e0', font=('Arial', 9, 'bold'))
-
-        for method_id in ['1', '2', '3']:
-            if method_id in results:
-                result = results[method_id]
-                sol, (delay, energy) = result['population'][0]
-
-                assignment_parts = []
-                for task_index, node_id in enumerate(sol[:5]):
-                    if node_id < num_fog:
-                        assignment_parts.append(f"T{task_index+1}→F{node_id}")
-                    else:
-                        assignment_parts.append(
-                            f"T{task_index+1}→C{node_id - num_fog}")
-
-                assignment_str = ", ".join(assignment_parts)
-                if len(sol) > 5:
-                    assignment_str += " "
-
+            if front:
+                found_feasible = True
+            if len(methods) == 1:
+                for index, (solution, (delay, energy)) in enumerate(
+                    sorted(front, key=lambda item: item[1]), start=1
+                ):
+                    assignments = []
+                    for task, node in enumerate(solution, start=1):
+                        label = f"F{node}" if node < len(fog) else f"C{node - len(fog)}"
+                        assignments.append(f"T{task} → {label}")
+                    self.results_tree.insert('', tk.END, values=(
+                        index, f"{delay:.2f}", f"{energy:.2f}", ", ".join(assignments)))
+            elif front:
                 self.results_tree.insert('', tk.END, values=(
-                    result['name'],
-                    f"{delay:.2f}",
-                    f"{energy:.2f}",
-                    assignment_str
-                ))
+                    name, f"{minima[0]:.2f}", f"{minima[1]:.2f}", 'Separate objective minima'))
+            else:
+                self.results_tree.insert('', tk.END, values=(
+                    name, '—', '—', 'No feasible schedule found'))
 
-        self.results_tree.insert('', tk.END, values=('', '', '', ''))
-
-        best_delay_method = min(
-            results.items(), key=self.best_delay)
-        best_energy_method = min(
-            results.items(), key=self.best_energy)
-
-        self.results_tree.insert('', tk.END, values=(
-            ' Best Delay',
-            best_delay_method[1]['name'],
-            f"{best_delay_method[1]['best_delay']:.2f}",
-            ''
-        ), tags=('winner',))
-
-        self.results_tree.insert('', tk.END, values=(
-            ' Best Energy',
-            best_energy_method[1]['name'],
-            f"{best_energy_method[1]['best_energy']:.2f}",
-            ''
-        ), tags=('winner',))
-
-        self.results_tree.tag_configure(
-            'winner', background='#c8e6c9', font=('Arial', 9, 'bold'))
-
-    def plot_comparison_graphs(self, results):
-        self.ax1.clear()
-        self.ax2.clear()
-
-        colors = {'1': 'blue', '2': 'red', '3': 'green'}
-        method_names = {
-            '1': 'Binary Tournament',
-            '2': 'Random Selection',
-            '3': 'Roulette Wheel'
-        }
-
-        for method_id, result in results.items():
-            generations = range(1, len(result['delay_history']) + 1)
-            self.ax1.plot(generations, result['delay_history'],
-                          color=colors[method_id], linewidth=2,
-                          label=method_names[method_id], alpha=0.7)
-
-        self.ax1.set_title('Delay Comparison - All Methods')
-        self.ax1.set_xlabel('Generation')
-        self.ax1.set_ylabel('Best Delay')
-        self.ax1.legend()
-        self.ax1.grid(True, alpha=0.3)
-
-        for method_id, result in results.items():
-            generations = range(1, len(result['energy_history']) + 1)
-            self.ax2.plot(generations, result['energy_history'],
-                          color=colors[method_id], linewidth=2,
-                          label=method_names[method_id], alpha=0.7)
-
-        self.ax2.set_title('Energy Comparison - All Methods')
-        self.ax2.set_xlabel('Generation')
-        self.ax2.set_ylabel('Best Energy')
-        self.ax2.legend()
-        self.ax2.grid(True, alpha=0.3)
-
-        self.fig.tight_layout()
-        self.canvas.draw()
-        self.root.update()
-    def best_delay(self,item):
-        return item[1]['best_delay']
-    def best_energy(self,item):
-        return item[1]['best_energy']
+        if found_feasible:
+            self.status_var.set("Optimization complete")
+        else:
+            self.status_var.set("No feasible schedule found. Try adding nodes or reducing tasks.")
 
 
 if __name__ == "__main__":
