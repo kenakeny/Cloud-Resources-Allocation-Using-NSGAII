@@ -1,3 +1,4 @@
+import argparse
 import random
 
 from utils import (
@@ -33,7 +34,7 @@ def validate_configuration(config):
             raise ValueError(f"{label} must be between {minimum} and {maximum}.")
 
 
-def get_user_configuration():
+def get_user_configuration(algorithm='nsga2'):
     print("FOG-CLOUD TASK SCHEDULER CONFIGURATION")
     config = {}
     for node_type in ('fog', 'cloud'):
@@ -48,12 +49,16 @@ def get_user_configuration():
     for (field, (label, minimum, maximum)), default in zip(INPUT_LIMITS.items(), defaults):
         if field in ('num_fog', 'num_cloud') and not config[field.replace('num_', 'use_')]:
             continue
+        if field == 'mutation_rate' and algorithm != 'nsga2':
+            config[field] = default
+            continue
         value = input(f"{label} [{minimum}-{maximum}] (default {default}): ").strip()
         config[field] = type(default)(value) if value else default
 
-    for key, name in SELECTION_METHODS.items():
-        print(f"{key}. {name}")
-    config['selection'] = input("Selection method [1]: ").strip() or '1'
+    if algorithm == 'nsga2':
+        for key, name in SELECTION_METHODS.items():
+            print(f"{key}. {name}")
+        config['selection'] = input("Selection method [1]: ").strip() or '1'
     validate_configuration(config)
     return config
 
@@ -112,10 +117,10 @@ def evaluate_solution(chromosome, fog_nodes, cloud_nodes, tasks):
 
 
 def solution_a_dominates_b(fitness_a, fitness_b):
-    delay_a, energy_a, *capacity_a = fitness_a
-    delay_b, energy_b, *capacity_b = fitness_b
-    if capacity_a != capacity_b:
-        return capacity_a < capacity_b
+    if len(fitness_a) == 3 and fitness_a[2] != fitness_b[2]:
+        return fitness_a[2] < fitness_b[2]
+    delay_a, energy_a = fitness_a[0], fitness_a[1]
+    delay_b, energy_b = fitness_b[0], fitness_b[1]
     return (delay_a <= delay_b and energy_a <= energy_b
             and (delay_a < delay_b or energy_a < energy_b))
 
@@ -197,6 +202,13 @@ def mutate_chromosome(chromosome, num_fog, num_cloud, mutation_rate, rng=random)
     return chromosome
 
 
+def validate_search(config, node_count, tasks):
+    if min(config['pop_size'], config['generations'], node_count, len(tasks)) < 1:
+        raise ValueError("Population, generations, nodes and tasks must be positive.")
+    if not 0 <= config.get('mutation_rate', 0.1) <= 1:
+        raise ValueError("Mutation rate must be between 0 and 1.")
+
+
 def evolve(config, fog_nodes, cloud_nodes, tasks, *, seed=None):
     """Yield the feasible Pareto front after each generation."""
     size = config['pop_size']
@@ -204,10 +216,7 @@ def evolve(config, fog_nodes, cloud_nodes, tasks, *, seed=None):
     mutation_rate = config['mutation_rate']
     selection = config.get('selection', '1')
     node_count = len(fog_nodes) + len(cloud_nodes)
-    if min(size, generations, node_count, len(tasks)) < 1:
-        raise ValueError("Population, generations, nodes and tasks must be positive.")
-    if not 0 <= mutation_rate <= 1:
-        raise ValueError("Mutation rate must be between 0 and 1.")
+    validate_search(config, node_count, tasks)
     if selection not in SELECTION_METHODS:
         raise ValueError("Select tournament, random, or roulette (1, 2, or 3).")
     rng = random.Random(seed)
@@ -259,15 +268,20 @@ def run_nsga2_optimization(config, fog_nodes, cloud_nodes, tasks, *, seed=None):
 
 
 def main():
+    from scheduler import ALGORITHMS, evolve_schedule
+
+    parser = argparse.ArgumentParser(description="Optimize a fog/cloud task allocation.")
+    parser.add_argument('--algorithm', choices=ALGORITHMS, default='nsga2')
+    algorithm = parser.parse_args().algorithm
     try:
-        config = get_user_configuration()
+        config = get_user_configuration(algorithm)
         rng = random.Random(42)
         fog_nodes = generate_fog_nodes(config['num_fog'], rng) if config['use_fog'] else []
         cloud_nodes = generate_cloud_nodes(config['num_cloud'], rng) if config['use_cloud'] else []
         tasks = generate_tasks(config['num_tasks'], rng)
-        for generation, front in enumerate(
-            evolve(config, fog_nodes, cloud_nodes, tasks, seed=42), start=1
-        ):
+        print(f"Running {ALGORITHMS[algorithm]}")
+        generations = evolve_schedule(algorithm, config, fog_nodes, cloud_nodes, tasks, seed=42)
+        for generation, front in enumerate(generations, start=1):
             if front:
                 delay, energy = objective_minima(front)
                 print(f"Generation {generation}: Best delay={delay:.2f}, best energy={energy:.2f}")
