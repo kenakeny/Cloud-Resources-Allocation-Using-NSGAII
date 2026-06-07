@@ -3,10 +3,13 @@ from tkinter import ttk, scrolledtext, messagebox
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 from NSGA import (
-    INPUT_LIMITS, SELECTION_METHODS, evolve, generate_cloud_nodes,
+    INPUT_LIMITS, SELECTION_METHODS, generate_cloud_nodes,
     generate_fog_nodes, generate_tasks, objective_minima, validate_configuration,
 )
+from scheduler import ALGORITHMS, evolve_schedule
 from random import Random
+
+COMPARE_ALGORITHMS = 'Compare Algorithms'
 
 class FogCloudSchedulerGUI:
     def __init__(self, root):
@@ -26,6 +29,7 @@ class FogCloudSchedulerGUI:
         self.generations = tk.IntVar(value=50)
         self.mutation_rate = tk.DoubleVar(value=0.1)
         self.variation_choice = tk.StringVar(value='1')
+        self.algorithm_choice = tk.StringVar(value=ALGORITHMS['nsga2'])
 
 
         self.job = None
@@ -71,37 +75,43 @@ class FogCloudSchedulerGUI:
                     width=15).grid(row=2, column=1, padx=5)
 
         algo_frame = ttk.LabelFrame(
-            config_frame, text="NSGA-II Parameters", padding="10")
+            config_frame, text="Optimizer", padding="10")
         algo_frame.pack(fill=tk.X, pady=(0, 10))
 
-        ttk.Label(algo_frame, text="Population Size:").grid(
-            row=0, column=0, sticky=tk.W, pady=5)
-        ttk.Spinbox(algo_frame, from_=20, to=100, textvariable=self.pop_size,
-                    width=15).grid(row=0, column=1, padx=5)
+        algorithm_picker = ttk.Combobox(
+            algo_frame, textvariable=self.algorithm_choice, state='readonly',
+            values=(*ALGORITHMS.values(), COMPARE_ALGORITHMS), width=28,
+        )
+        algorithm_picker.grid(row=0, column=0, columnspan=2, sticky=tk.EW, pady=(0, 5))
+        algorithm_picker.bind('<<ComboboxSelected>>', self.update_algorithm_controls)
 
-        ttk.Label(algo_frame, text="Generations:").grid(
+        ttk.Label(algo_frame, text="Population Size:").grid(
             row=1, column=0, sticky=tk.W, pady=5)
-        ttk.Spinbox(algo_frame, from_=10, to=200, textvariable=self.generations,
+        ttk.Spinbox(algo_frame, from_=20, to=100, textvariable=self.pop_size,
                     width=15).grid(row=1, column=1, padx=5)
 
-        ttk.Label(algo_frame, text="Mutation Rate:").grid(
+        ttk.Label(algo_frame, text="Generations:").grid(
             row=2, column=0, sticky=tk.W, pady=5)
-        ttk.Spinbox(algo_frame, from_=0.0, to=1.0, increment=0.05,
-                    textvariable=self.mutation_rate, width=15).grid(row=2, column=1, padx=5)
+        ttk.Spinbox(algo_frame, from_=10, to=200, textvariable=self.generations,
+                    width=15).grid(row=2, column=1, padx=5)
+
+        ttk.Label(algo_frame, text="Mutation Rate:").grid(
+            row=3, column=0, sticky=tk.W, pady=5)
+        self.mutation_input = ttk.Spinbox(
+            algo_frame, from_=0.0, to=1.0, increment=0.05,
+            textvariable=self.mutation_rate, width=15)
+        self.mutation_input.grid(row=3, column=1, padx=5)
 
         var_frame = ttk.LabelFrame(
-            config_frame, text="Selection Method", padding="10")
+            config_frame, text="NSGA-II Selection", padding="10")
         var_frame.pack(fill=tk.X, pady=(0, 10))
 
-        ttk.Radiobutton(var_frame, text="Binary Tournament",
-                        variable=self.variation_choice, value='1').pack(anchor=tk.W)
-        ttk.Radiobutton(var_frame, text="Random Selection",
-                        variable=self.variation_choice, value='2').pack(anchor=tk.W)
-        ttk.Radiobutton(var_frame, text="Roulette Wheel",
-                        variable=self.variation_choice, value='3').pack(anchor=tk.W)
-        ttk.Separator(var_frame, orient='horizontal').pack(fill=tk.X, pady=5)
-        ttk.Radiobutton(var_frame, text="Compare All Methods",
-                        variable=self.variation_choice, value='compare').pack(anchor=tk.W)
+        self.selection_buttons = []
+        for value, label in (*SELECTION_METHODS.items(), ('compare', 'Compare All Methods')):
+            button = ttk.Radiobutton(
+                var_frame, text=label, variable=self.variation_choice, value=value)
+            button.pack(anchor=tk.W)
+            self.selection_buttons.append(button)
         btn_frame = ttk.Frame(config_frame)
         btn_frame.pack(fill=tk.X, pady=(10, 0))
 
@@ -190,9 +200,9 @@ class FogCloudSchedulerGUI:
     def plot_histories(self, histories):
         for index, (axis, label) in enumerate(((self.ax1, 'Delay'), (self.ax2, 'Energy'))):
             axis.clear()
-            for method, history in histories.items():
+            for name, history in histories.items():
                 axis.plot(range(1, len(history) + 1), [point[index] for point in history],
-                          label=SELECTION_METHODS[method])
+                          label=name)
             axis.set(title=f'Best feasible {label.lower()} per generation',
                      xlabel='Generation', ylabel=label)
             axis.grid(True, alpha=0.3)
@@ -211,12 +221,24 @@ class FogCloudSchedulerGUI:
         self.plot_histories({})
         self.status_var.set("Ready to start optimization")
 
+    def update_algorithm_controls(self, _event=None):
+        choice = self.algorithm_choice.get()
+        single_swarm = choice in (ALGORITHMS['aco'], ALGORITHMS['pso'])
+        self.mutation_input.state(['disabled' if single_swarm else '!disabled'])
+        for button in self.selection_buttons:
+            button.state(['!disabled' if choice == ALGORITHMS['nsga2'] else 'disabled'])
+
     def run_optimization(self):
         config = {'use_fog': self.use_fog.get(), 'use_cloud': self.use_cloud.get()}
+        choice = self.algorithm_choice.get()
+        single_swarm = choice in (ALGORITHMS['aco'], ALGORITHMS['pso'])
         for field, (label, _, _) in INPUT_LIMITS.items():
             if field == 'num_fog' and not config['use_fog']:
                 continue
             if field == 'num_cloud' and not config['use_cloud']:
+                continue
+            if field == 'mutation_rate' and single_swarm:
+                config[field] = 0.1
                 continue
             try:
                 value = self.root.getvar(str(getattr(self, field)))
@@ -238,9 +260,16 @@ class FogCloudSchedulerGUI:
         tasks = generate_tasks(config['num_tasks'], rng)
         seed = rng.getrandbits(64)
         selection = self.variation_choice.get()
-        methods = list(SELECTION_METHODS) if selection == 'compare' else [selection]
+        if choice == COMPARE_ALGORITHMS:
+            runs = [(name, algorithm, '1') for algorithm, name in ALGORITHMS.items()]
+        elif choice == ALGORITHMS['nsga2']:
+            methods = list(SELECTION_METHODS) if selection == 'compare' else [selection]
+            runs = [(SELECTION_METHODS[method], 'nsga2', method) for method in methods]
+        else:
+            algorithm = next(key for key, name in ALGORITHMS.items() if name == choice)
+            runs = [(choice, algorithm, '1')]
         self.log_message(f"Generated {len(fog)} fog nodes, {len(cloud)} cloud nodes and {len(tasks)} tasks.")
-        steps = self.optimization_steps(config, fog, cloud, tasks, seed, methods)
+        steps = self.optimization_steps(config, fog, cloud, tasks, seed, runs)
         self.job = self.root.after(1, self.advance_optimization, steps)
 
     def advance_optimization(self, steps):
@@ -256,14 +285,14 @@ class FogCloudSchedulerGUI:
         else:
             self.job = self.root.after(1, self.advance_optimization, steps)
 
-    def optimization_steps(self, config, fog, cloud, tasks, seed, methods):
+    def optimization_steps(self, config, fog, cloud, tasks, seed, runs):
         histories = {}
         found_feasible = False
-        for method in methods:
-            name = SELECTION_METHODS[method]
+        for name, algorithm, method in runs:
             self.log_message(f"Running {name}")
-            history = histories[method] = []
-            generations = evolve(dict(config, selection=method), fog, cloud, tasks, seed=seed)
+            history = histories[name] = []
+            generations = evolve_schedule(
+                algorithm, dict(config, selection=method), fog, cloud, tasks, seed=seed)
             for number, front in enumerate(generations, start=1):
                 minima = objective_minima(front) if front else (float('nan'), float('nan'))
                 history.append(minima)
@@ -277,7 +306,7 @@ class FogCloudSchedulerGUI:
 
             if front:
                 found_feasible = True
-            if len(methods) == 1:
+            if len(runs) == 1:
                 for index, (solution, (delay, energy)) in enumerate(
                     sorted(front, key=lambda item: item[1]), start=1
                 ):
