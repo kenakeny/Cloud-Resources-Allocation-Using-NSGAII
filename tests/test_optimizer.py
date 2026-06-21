@@ -78,6 +78,17 @@ class OptimizerTests(unittest.TestCase):
         self.assertIn("Tasks must be between 5 and 50", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_cli_can_select_either_swarm(self):
+        for algorithm, label in (('aco', 'Ant Colony Optimization'),
+                                 ('pso', 'Particle Swarm Optimization')):
+            with self.subTest(algorithm=algorithm):
+                result = subprocess.run(
+                    [sys.executable, "-B", str(ROOT / "src" / "NSGA.py"), "--algorithm", algorithm],
+                    input="\n" * 7, text=True, capture_output=True, check=True, timeout=15,
+                )
+                self.assertIn(f"Running {label}", result.stdout)
+                self.assertIn("FINAL PARETO FRONT", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
