@@ -85,6 +85,12 @@ class OptimizationResult(AlgorithmResult):
     workload: Workload
 
 
+class ComparisonResult(BaseModel):
+    seed: int
+    workload: Workload
+    results: List[AlgorithmResult]
+
+
 app = FastAPI(
     title='Fog and Cloud Scheduler',
     description='Search for feasible task assignments that balance modeled delay and energy.',
@@ -125,3 +131,13 @@ def optimize(request: OptimizationRequest):
     workload = request.scenario()
     result = run_algorithm(request.algorithm, request, workload)
     return OptimizationResult(seed=request.seed, workload=workload, **result.model_dump())
+
+
+@app.post('/compare', response_model=ComparisonResult)
+def compare(request: RunSettings):
+    workload = request.scenario()
+    return ComparisonResult(
+        seed=request.seed,
+        workload=workload,
+        results=[run_algorithm(algorithm, request, workload) for algorithm in ALGORITHMS],
+    )
