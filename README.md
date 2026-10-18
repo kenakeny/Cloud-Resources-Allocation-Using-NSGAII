@@ -28,6 +28,30 @@ python src/NSGA.py --algorithm pso
 
 Press Enter at each prompt to use the defaults. The CLI uses a fixed seed for reproducible runs with the same settings.
 
+## FastAPI
+
+From the repository root:
+
+```sh
+python -m pip install -r requirements-api.txt
+python -m uvicorn --app-dir src api:app
+```
+
+Open [Swagger UI](http://127.0.0.1:8000/docs) to run requests from your browser.
+
+| Request | Result |
+| --- | --- |
+| `GET /health` | Service status |
+| `GET /algorithms` | Available optimizer IDs and names |
+| `POST /optimize` | Feasible Pareto front and convergence history for one optimizer |
+| `POST /compare` | Front and history for all three optimizers on a shared workload |
+
+For example, send `{"algorithm":"aco","seed":42,"generations":20}` to `POST /optimize`. Use `nsga2`, `aco`, or `pso` as the algorithm ID. Send the same settings without the algorithm field to `POST /compare`.
+
+Both endpoints generate a seeded workload by default. To supply your own, pass a `workload` object with `fog_nodes`, `cloud_nodes`, and `tasks`. Nodes take `cpu`, `capacity`, and `power_consumption`. Tasks take `size` and optional `urgency` (0 or 1).
+
+An assignment gives one zero-based node index per input task, with fog nodes indexed before cloud nodes. If a run finds no feasible schedule, the front is empty. Individual generations with no feasible schedule use JSON `null` for both objective minima. Invalid inputs return HTTP 422.
+
 ## Read the results
 
 - A schedule is feasible when the total size of tasks assigned to each node fits its capacity. The result table shows feasible assignments on the optimizer's final trade-off front. A schedule is dominated if another schedule is at least as good on both objectives and better on at least one.
@@ -47,8 +71,11 @@ Press Enter at each prompt to use the defaults. The CLI uses a fixed seed for re
 python -m unittest discover -s tests -v
 ```
 
+Install `requirements-api.txt` to include the HTTP regression tests.
+
 - `src/NSGA.py` contains the optimizer and CLI.
 - `src/aco.py`, `src/pso.py`, and `src/swarm.py` implement the swarm optimizers and their shared archive.
 - `src/gui.py` contains the Tkinter interface.
+- `src/api.py` serves the FastAPI interface.
 - `src/utils.py` defines the delay model constants.
 - [Original course user manual](Group5%20User%20Manual.pdf) has screenshots of the original interface. Use the setup and launch instructions above for this version.
