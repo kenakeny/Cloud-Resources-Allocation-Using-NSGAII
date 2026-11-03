@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111526">
+  <title>Cloud Allocation Lab</title>
+  <link rel="stylesheet" href="/dashboard-assets/dashboard.css">
+  <script defer src="/dashboard-assets/dashboard.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="/" aria-label="Cloud Allocation Lab home"><span class="brand-mark" aria-hidden="true"></span> Cloud Allocation Lab</a>
+      <a class="docs" href="/docs">API docs <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+  <main class="shell">
+    <div class="intro">
+      <div>
+        <h1>Optimize task allocation</h1>
+        <p>Compare how fog and cloud schedulers trade off delay and energy.</p>
+      </div>
+      <span class="status" id="status" role="status">Preparing workload</span>
+    </div>
+    <div class="workspace">
+      <aside class="panel configuration" aria-labelledby="config-title">
+        <h2 id="config-title">Run settings</h2>
+        <form id="settings">
+          <fieldset>
+            <legend>Optimizer</legend>
+            <div class="methods">
+              <label><input type="radio" name="algorithm" value="compare" checked>Compare all</label>
+              <label><input type="radio" name="algorithm" value="nsga2">NSGA-II</label>
+              <label><input type="radio" name="algorithm" value="aco">ACO</label>
+              <label><input type="radio" name="algorithm" value="pso">PSO</label>
+            </div>
+          </fieldset>
+          <div class="pair">
+            <label>Population<input type="number" name="pop_size" min="2" max="100" value="40" required></label>
+            <label>Generations<input type="number" name="generations" min="1" max="200" value="30" required></label>
+          </div>
+          <label>Random seed<input type="number" name="seed" min="0" max="9007199254740991" value="42" required></label>
+          <details class="advanced">
+            <summary>Advanced settings</summary>
+            <div class="advanced-fields">
+              <div id="genetic-settings">
+                <label>NSGA-II selection<select name="selection"><option value="1">Binary tournament</option><option value="2">Random selection</option><option value="3">Roulette wheel</option></select></label>
+                <label>NSGA-II mutation rate<input type="number" name="mutation_rate" min="0" max="1" step="0.01" value="0.1" required></label>
+              </div>
+              <label>Custom workload <span class="muted">(optional)</span>
+                <textarea name="workload" rows="4" spellcheck="false" placeholder='{"fog_nodes": [], "cloud_nodes": [], "tasks": []}'></textarea>
+              </label>
+              <small>Paste a workload in the <a href="/docs">API schema</a>. Leave blank to generate one from the seed.</small>
+            </div>
+          </details>
+          <button class="run" type="submit"><span aria-hidden="true">▶</span> Run optimization</button>
+          <p id="error" class="error" role="alert" hidden></p>
+        </form>
+        <div class="workload" id="workload" hidden>
+          <h3>Last run workload</h3>
+          <dl>
+            <div><dt>Tasks</dt><dd id="task-count"></dd></div>
+            <div><dt>Fog nodes</dt><dd id="fog-count"></dd></div>
+            <div><dt>Cloud nodes</dt><dd id="cloud-count"></dd></div>
+          </dl>
+        </div>
+      </aside>
+      <section class="panel exploration" aria-labelledby="chart-title">
+        <div class="panel-header">
+          <div><h2 id="chart-title">Pareto frontier</h2><p id="chart-hint">Each point is a feasible schedule. Lower is better on both axes.</p></div>
+          <label class="chart-picker"><span class="sr-only">Chart view</span><select id="view">
+            <option value="front">Pareto frontier</option>
+            <option value="best_delay">Delay by generation</option>
+            <option value="best_energy">Energy by generation</option>
+          </select></label>
+        </div>
+        <div class="plot">
+          <canvas id="chart" role="img" aria-labelledby="chart-title" aria-describedby="chart-hint"></canvas>
+          <p id="empty" class="empty">Running the example workload…</p>
+        </div>
+        <div class="legend" id="legend" aria-label="Optimizers"></div>
+        <div class="metrics" id="metrics" hidden>
+          <div><span>Lowest delay</span><strong id="lowest-delay"></strong></div>
+          <div><span>Lowest energy</span><strong id="lowest-energy"></strong></div>
+          <div><span>Feasible schedules</span><strong id="solution-count"></strong></div>
+        </div>
+      </section>
+      <section class="panel schedules" aria-labelledby="schedule-title">
+        <div class="panel-header">
+          <div><h2 id="schedule-title">Feasible schedules</h2><p>Select a schedule to inspect its task assignments.</p></div>
+          <label><span class="sr-only">Filter schedules by optimizer</span><select id="filter"><option value="all">All optimizers</option></select></label>
+        </div>
+        <div class="table-scroll">
+          <table><thead><tr><th scope="col">Optimizer</th><th scope="col">Delay</th><th scope="col">Energy</th><th scope="col">Assignment</th></tr></thead><tbody id="solutions"></tbody></table>
+        </div>
+        <div id="assignment" class="assignment" hidden></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
