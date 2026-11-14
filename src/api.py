@@ -1,9 +1,12 @@
 """HTTP interface for the fog/cloud scheduling algorithms."""
 
+from pathlib import Path
 from random import Random
 from typing import List, Literal, Optional
 
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from NSGA import generate_cloud_nodes, generate_fog_nodes, generate_tasks, objective_minima
@@ -95,6 +98,13 @@ app = FastAPI(
     title='Fog and Cloud Scheduler',
     description='Search for feasible task assignments that balance modeled delay and energy.',
 )
+STATIC_DIR = Path(__file__).with_name('static')
+app.mount('/dashboard-assets', StaticFiles(directory=STATIC_DIR), name='dashboard-assets')
+
+
+@app.get('/', include_in_schema=False)
+async def dashboard():
+    return FileResponse(STATIC_DIR / 'index.html')
 
 
 def run_algorithm(algorithm, settings, workload):
