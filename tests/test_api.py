@@ -26,6 +26,15 @@ class APITests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('/optimize', schema['paths'])
         self.assertIn('/compare', schema['paths'])
 
+    async def test_dashboard_and_assets_are_served(self):
+        page = await self.client.get('/')
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('Optimize task allocation', page.text)
+        for filename in ('dashboard.css', 'dashboard.js'):
+            asset = await self.client.get(f'/dashboard-assets/{filename}')
+            self.assertEqual(asset.status_code, 200)
+            self.assertTrue(asset.content)
+
     async def test_comparison_matches_individual_runs_on_same_workload(self):
         settings = {'seed': 7, 'generations': 3, 'pop_size': 20}
         response = await self.client.post('/compare', json=settings)

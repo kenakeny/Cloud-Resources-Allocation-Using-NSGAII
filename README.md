@@ -37,7 +37,9 @@ python -m pip install -r requirements-api.txt
 python -m uvicorn --app-dir src api:app
 ```
 
-Open [Swagger UI](http://127.0.0.1:8000/docs) to run requests from your browser.
+Open the [Cloud Allocation Lab dashboard](http://127.0.0.1:8000/) to run optimizers, compare Pareto fronts and convergence, and inspect task assignments. The dashboard starts with a generated example. Use **Advanced settings** to paste a custom workload or configure NSGA-II.
+
+Open [Swagger UI](http://127.0.0.1:8000/docs) to inspect the request schemas and call the API directly.
 
 | Request | Result |
 | --- | --- |
