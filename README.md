@@ -75,6 +75,19 @@ python -m unittest discover -s tests -v
 
 Install `requirements-api.txt` to include the HTTP regression tests.
 
+## CI and container releases
+
+GitHub Actions runs the test suite on Python 3.10 and 3.12 and checks the dashboard JavaScript on pull requests and pushes to `main`. A pushed version tag such as `v1.0.0` also builds the API image, smoke-tests its health endpoint and dashboard, and publishes the tested image to `ghcr.io/<owner>/<repository>:v1.0.0`.
+
+To run the same container locally:
+
+```sh
+docker build -t cloud-allocation-lab .
+docker run --rm -p 127.0.0.1:8000:8000 cloud-allocation-lab
+```
+
+Open the [dashboard](http://127.0.0.1:8000/) once the container is running.
+
 - `src/NSGA.py` contains the optimizer and CLI.
 - `src/aco.py`, `src/pso.py`, and `src/swarm.py` implement the swarm optimizers and their shared archive.
 - `src/gui.py` contains the Tkinter interface.
