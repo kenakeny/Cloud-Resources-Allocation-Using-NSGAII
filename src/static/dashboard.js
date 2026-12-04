@@ -6,12 +6,13 @@ const context = chart.getContext("2d");
 const filter = byId("filter");
 const view = byId("view");
 const series = {
-  nsga2: { label: "NSGA-II", color: "#c0a6fa", radius: 7, dash: [] },
-  aco: { label: "ACO", color: "#74d9cb", radius: 5, dash: [6, 4] },
-  pso: { label: "PSO", color: "#ffb594", radius: 3, dash: [2, 4] },
+  nsga2: { label: "NSGA-II", color: "#b9e49b", radius: 7, dash: [] },
+  aco: { label: "ACO", color: "#77d9d3", radius: 5, dash: [6, 4] },
+  pso: { label: "PSO", color: "#ffc17e", radius: 3, dash: [2, 4] },
 };
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 let results = [];
+const visibleSeries = new Set();
 let workload;
 let selected;
 
@@ -86,6 +87,7 @@ function updateTable() {
 
 function renderResults(data) {
   results = data.results ?? [data];
+  visibleSeries.clear();
   workload = data.workload;
   byId("task-count").textContent = workload.tasks.length;
   byId("fog-count").textContent = workload.fog_nodes.length;
@@ -101,15 +103,28 @@ function renderResults(data) {
   for (const { algorithm } of results) {
     const { label, color } = series[algorithm];
     filter.add(new Option(label, algorithm));
-    const item = document.createElement("span");
+    const item = document.createElement("button");
+    item.type = "button";
+    item.dataset.algorithm = algorithm;
+    item.setAttribute("aria-pressed", "true");
     const swatch = document.createElement("i");
     swatch.style.setProperty("--series", color);
     item.append(swatch, label);
     byId("legend").append(item);
+    visibleSeries.add(algorithm);
   }
+  updateLegend();
   filter.disabled = results.length === 1;
   updateTable();
   status(front.length ? `Run complete · seed ${data.seed}` : "No feasible schedules found", "complete");
+}
+
+function updateLegend() {
+  for (const button of byId("legend").querySelectorAll("button")) {
+    const visible = visibleSeries.has(button.dataset.algorithm);
+    button.setAttribute("aria-pressed", String(visible));
+    button.setAttribute("aria-disabled", String(visible && visibleSeries.size === 1));
+  }
 }
 
 function drawChart() {
@@ -126,10 +141,11 @@ function drawChart() {
   byId("chart-hint").textContent = frontier
     ? "Each point is a feasible schedule. Lower is better on both axes."
     : "Each line tracks the best feasible value per generation. Gaps indicate no feasible schedule.";
-  const datasets = results.map(({ algorithm, front, history }) => ({
+  const datasets = results.filter(({ algorithm }) => visibleSeries.has(algorithm))
+    .map(({ algorithm, front, history }) => ({
     ...series[algorithm],
     points: frontier
-      ? front.map(({ delay, energy }) => ({ x: delay, y: energy }))
+      ? front.map((solution) => ({ x: solution.delay, y: solution.energy, solution }))
       : history.map((step) => ({ x: step.generation, y: step[view.value] })),
   }));
   const coordinates = datasets.flatMap(({ points }) => points);
@@ -159,8 +175,9 @@ function drawChart() {
   const yAt = (y) => bottom - (y - y0) * (bottom - top) / (y1 - y0);
 
   context.font = '12px "Segoe UI", sans-serif';
-  context.strokeStyle = "#30374f";
-  context.fillStyle = "#b0b5cd";
+  const style = getComputedStyle(chart);
+  context.strokeStyle = style.getPropertyValue("--plot-grid").trim();
+  context.fillStyle = style.getPropertyValue("--muted").trim();
   context.lineWidth = 1;
   for (let tick = 0; tick <= 4; tick++) {
     const yValue = y0 + (y1 - y0) * tick / 4;
@@ -224,7 +241,7 @@ function drawChart() {
       }
     }
   }
-  if (frontier && selected) {
+  if (frontier && selected && valid.some(({ solution }) => solution === selected)) {
     context.beginPath();
     context.arc(xAt(selected.delay), yAt(selected.energy), 10, 0, 2 * Math.PI);
     context.lineWidth = 1.5;
@@ -288,6 +305,15 @@ form.addEventListener("submit", (event) => {
 });
 view.addEventListener("change", drawChart);
 filter.addEventListener("change", updateTable);
+byId("legend").addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-algorithm]");
+  if (!button || button.getAttribute("aria-disabled") === "true") return;
+  const algorithm = button.dataset.algorithm;
+  if (visibleSeries.has(algorithm)) visibleSeries.delete(algorithm);
+  else visibleSeries.add(algorithm);
+  updateLegend();
+  drawChart();
+});
 new ResizeObserver(drawChart).observe(chart);
 updateTable();
 run();

@@ -1,9 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-type="software">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#111526">
+  <meta name="theme-color" content="#eef1ea">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
   <title>Cloud Allocation Lab</title>
   <link rel="stylesheet" href="/dashboard-assets/dashboard.css">
   <script defer src="/dashboard-assets/dashboard.js"></script>
@@ -19,7 +21,7 @@
     <div class="intro">
       <div>
         <h1>Optimize task allocation</h1>
-        <p>Compare how fog and cloud schedulers trade off delay and energy.</p>
+        <p>Find feasible schedules for fog and cloud tasks, then compare their delay and energy.</p>
       </div>
       <span class="status" id="status" role="status">Preparing workload</span>
     </div>
@@ -75,11 +77,11 @@
             <option value="best_energy">Energy by generation</option>
           </select></label>
         </div>
+        <div class="legend" id="legend" role="group" aria-label="Toggle optimizer series"></div>
         <div class="plot">
           <canvas id="chart" role="img" aria-labelledby="chart-title" aria-describedby="chart-hint"></canvas>
           <p id="empty" class="empty">Running the example workload…</p>
         </div>
-        <div class="legend" id="legend" aria-label="Optimizers"></div>
         <div class="metrics" id="metrics" hidden>
           <div><span>Lowest delay</span><strong id="lowest-delay"></strong></div>
           <div><span>Lowest energy</span><strong id="lowest-energy"></strong></div>
