@@ -1,6 +1,6 @@
 # Cloud and Fog Resource Allocation
 
-Group 5 project for the Logic and Artificial Intelligence module. Choose NSGA-II, Ant Colony Optimization (ACO), or Particle Swarm Optimization (PSO) to search for assignments that minimize total modeled task delay and energy while respecting node capacities.
+Multi-objective task scheduler for cloud and fog nodes using **NSGA-II**, **Ant Colony Optimization (ACO)**, and **Particle Swarm Optimization (PSO)**. It searches for feasible assignments that minimize total modeled task delay and energy consumption while respecting node capacities, served via a FastAPI web dashboard, Tkinter desktop GUI, CLI, and Docker image.
 
 ## Run
 
@@ -93,4 +93,8 @@ Open the [dashboard](http://127.0.0.1:8000/) once the container is running.
 - `src/gui.py` contains the Tkinter interface.
 - `src/api.py` serves the FastAPI interface.
 - `src/utils.py` defines the delay model constants.
-- [Original course user manual](Group5%20User%20Manual.pdf) has screenshots of the original interface. Use the setup and launch instructions above for this version.
+- [Original course user manual](Group5%20User%20Manual.pdf) has screenshots of the original Tkinter interface from the initial Logic & AI module project. Use the setup and launch instructions above for this version.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
